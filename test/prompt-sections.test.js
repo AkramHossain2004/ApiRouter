@@ -144,3 +144,41 @@ test("e2e: SYSTEM_PROMPT_DYNAMIC=off sends the whole prompt, SYSTEM_PROMPT=off s
   const [none] = await systemTextsSentUpstream({ SYSTEM_PROMPT: "off" }, ["tell me a joke"]);
   assert.equal(none, "");
 });
+
+// ------------------------------------------------------------------ Playground
+
+test("e2e: the Playground gets the prompt too, with the key pinned and on a custom endpoint", async () => {
+  const mock = await startMockUpstream(() => ({ status: 200, body: completion }));
+  const router = await startRouter({
+    GROQ_API_KEYS: "k0", GROQ_MODELS: "m", GROQ_BASE_URL: `${mock.baseUrl}/v1`,
+    PLAYGROUND_ALLOW_PRIVATE_HOSTS: "1"
+  });
+  const systemOf = (record) => (record.body?.messages ?? []).filter((m) => m.role === "system").map((m) => m.content).join("\n");
+  try {
+    // Auto Route off: the Playground pins provider and key.
+    let before = mock.requests.length;
+    const pinned = await router.request("/v1/chat/completions", postJson(
+      { model: "m", messages: [{ role: "system", content: "be terse" }, { role: "user", content: "fix the bug in app.js" }] },
+      { "x-multi-ai-pin-provider": "groq", "x-multi-ai-pin-key-index": "0" }
+    ));
+    assert.equal(pinned.status, 200, await pinned.clone().text());
+    const pinnedSystem = systemOf(mock.requests.slice(before).find((r) => r.body?.messages));
+    assert.ok(pinnedSystem.startsWith("You are an AI assistant accessed via an API."));
+    assert.ok(pinnedSystem.includes("exec_command"));
+    assert.ok(pinnedSystem.endsWith("be terse"), "the tester's own system prompt still follows");
+
+    // Custom endpoint mode.
+    before = mock.requests.length;
+    const custom = await router.request("/api/playground/custom", postJson({
+      protocol: "openai-chat", baseUrl: `${mock.baseUrl}/v1`, apiKey: "ck", model: "cm",
+      request: { messages: [{ role: "user", content: "tell me a joke" }] }
+    }));
+    assert.equal(custom.status, 200, await custom.clone().text());
+    const customSystem = systemOf(mock.requests.slice(before).find((r) => r.body?.messages));
+    assert.ok(customSystem.startsWith("You are an AI assistant accessed via an API."));
+    assert.ok(!customSystem.includes("exec_command"), "a joke needs only the core");
+  } finally {
+    await router.close();
+    await mock.close();
+  }
+});

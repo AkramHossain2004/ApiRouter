@@ -823,9 +823,10 @@ async function proxy(req, res, protocol, pathname) {
   );
 
   // The ApiRouter system prompt goes in front of the client's own system prompt,
-  // on chat requests only. A pinned request (the Playground testing one key) is
-  // sent as the tester wrote it, and a request that already carries it is left alone.
-  if (profile.operation === "chat" && !pinnedRequest) {
+  // on chat requests only. That includes a pinned request (the Playground testing
+  // one key), so the Playground answers the way a real client does. A request that
+  // already carries it is left alone.
+  if (profile.operation === "chat") {
     applySystemPrompt(protocol, body, selectRouterPrompt(body));
   }
 
@@ -1868,7 +1869,9 @@ const customPlayground = createCustomPlayground({
   timeoutMs: config.timeoutMs,
   maxBodyBytes: config.maxBodyBytes,
   allowPrivateHosts: config.playgroundAllowPrivateHosts,
-  isPaused: () => gateway.paused
+  isPaused: () => gateway.paused,
+  // The Playground's custom-endpoint chat gets the same prompt as every other chat request.
+  applySystemPrompt: (protocol, body) => applySystemPrompt(protocol, body, selectRouterPrompt(body))
 });
 
 // A saved custom endpoint takes effect at once, with no restart: its old targets
