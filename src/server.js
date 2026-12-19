@@ -40,7 +40,7 @@ import {
   capabilityFallbackNotice,
   detectOutputIntent
 } from "./intent-detect.js";
-import { applySystemPrompt, loadSystemPrompt } from "./system-prompt.js";
+import { applySystemPrompt, createRequestPromptSelector, loadSystemPrompt } from "./system-prompt.js";
 import {
   capabilityLabel,
   contextLimitMessage,
@@ -150,7 +150,12 @@ catch (error) {
 
 // The ApiRouter system prompt, read once at startup ("" when SYSTEM_PROMPT=off).
 let routerSystemPrompt = "";
-try { routerSystemPrompt = loadSystemPrompt({ enabled: config.systemPromptEnabled, file: config.systemPromptFile }); }
+let selectRouterPrompt = () => "";
+try {
+  routerSystemPrompt = loadSystemPrompt({ enabled: config.systemPromptEnabled, file: config.systemPromptFile });
+  // Per request, only the sections of that prompt the request needs (all of it with SYSTEM_PROMPT_DYNAMIC=off).
+  selectRouterPrompt = createRequestPromptSelector(routerSystemPrompt, { dynamic: config.systemPromptDynamic });
+}
 catch (error) {
   console.error(`Configuration error: ${error.message}`);
   process.exit(1);
@@ -821,7 +826,7 @@ async function proxy(req, res, protocol, pathname) {
   // on chat requests only. A pinned request (the Playground testing one key) is
   // sent as the tester wrote it, and a request that already carries it is left alone.
   if (profile.operation === "chat" && !pinnedRequest) {
-    applySystemPrompt(protocol, body, routerSystemPrompt);
+    applySystemPrompt(protocol, body, selectRouterPrompt(body));
   }
 
   // WHAT THE USER ASKED FOR in words ("make a video", "generate a photo"). The

@@ -7,16 +7,31 @@
  * a same-level conflict ("follow the later instruction").
  *
  *   SYSTEM_PROMPT=off        turn the injection off
+ *   SYSTEM_PROMPT_DYNAMIC=off  send the whole prompt on every request instead of only the sections it needs
  *   SYSTEM_PROMPT_FILE=path  use the text in that file instead of the built-in one
  *
  * Applied once: a request that already carries the prompt is left alone.
  */
 import { readFileSync } from "node:fs";
 import { applyFallbackNotice } from "./intent-detect.js";
+import { createPromptSelector, loadSectionRules } from "./prompt-sections.js";
 
 // The built-in prompt lives in prompts/system-prompt.md and is read once at startup.
 const BUILT_IN_PROMPT_FILE = new URL("../prompts/system-prompt.md", import.meta.url);
 export const DEFAULT_SYSTEM_PROMPT = readFileSync(BUILT_IN_PROMPT_FILE, "utf8").trim();
+
+const SECTION_RULES_FILE = new URL("../prompts/sections.json", import.meta.url);
+
+/**
+ * The prompt for one request. By default only the sections the request needs are sent (see
+ * prompt-sections.js and prompts/sections.json); `dynamic: false` sends the whole prompt every time.
+ * @returns {(body: object) => string}
+ */
+export function createRequestPromptSelector(prompt, { dynamic = true } = {}) {
+  if (!prompt) return () => "";
+  if (!dynamic) return () => prompt;
+  return createPromptSelector(prompt, loadSectionRules(SECTION_RULES_FILE));
+}
 
 const isObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
